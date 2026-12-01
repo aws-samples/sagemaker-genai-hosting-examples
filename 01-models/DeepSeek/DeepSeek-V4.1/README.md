@@ -174,6 +174,18 @@ Validated on a `g7e.48xlarge` EC2 instance with this image and the same vLLM fla
 
 The GPUs communicate over PCIe rather than NVLink and have less memory bandwidth than B200, so per-request generation is slower than on `ml.p6-b200.48xlarge`. The SageMaker endpoint path itself (this notebook) has not been run end to end yet; the container contract (`/ping`, `/invocations`, `SM_VLLM_*`) follows the AWS vLLM DLC convention. Check that your account has quota for `ml.g7e.48xlarge for endpoint usage` (the default is 0).
 
+### NVFP4 checkpoint on 4 GPUs (ml.g7e.24xlarge)
+
+NVIDIA's [`nvidia/DeepSeek-V4.1-Flash-NVFP4`](https://huggingface.co/nvidia/DeepSeek-V4.1-Flash-NVFP4) (~400 GiB; the current revision stores the Engram tables as MXFP4) boots on 4 GPUs (`g7e.24xlarge`) only with a vLLM build that includes [vllm#61530](https://github.com/vllm-project/vllm/pull/61530) (merged to `main` on 2026-11-11). vLLM 0.33.0 does not include it and fails with `engram shard (N,128) does not fit param (N,256)`. Measured on EC2 `g7e.24xlarge` with a vLLM nightly (0.34.1rc1.dev100), not on a SageMaker endpoint:
+
+| | measured |
+| :--- | :--- |
+| Weights | 75.2 GiB/GPU, plus 12.2 GiB/rank of Engram tables in host memory |
+| KV cache | 205,802 tokens (~1.6x concurrency at 128K); a 1M context does not fit |
+| Output tokens/s (total), 12.7K in / 5.3K out | 106 at 1, 511 at 8, 1,040 at 32 concurrent requests |
+
+At 32 concurrent requests the working set exceeds the KV budget, so vLLM preempted requests. For long context, use the 8-GPU `ml.g7e.48xlarge` path above.
+
 ## Cost
 
 Real-time endpoints bill for the instance for as long as the endpoint exists, regardless of traffic. Run the **Cleanup** cell when you are done to stop charges. There is no scale-to-zero for classic real-time endpoints. The staged weights in S3 persist and incur storage cost until you delete them.
